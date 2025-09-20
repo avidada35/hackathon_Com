@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Test Admin Form</title>
+</head>
+<body>
+    <h1>Test Admin Item Form</h1>
+    
+    <div id="status"></div>
+    
+    <button onclick="checkAuth()">Check Auth Status</button>
+    <button onclick="login()">Login as Admin</button>
+    <button onclick="testForm()">Test Form Submission</button>
+    
+    <hr>
+    
+    <form id="testForm">
+        <input type="text" name="description" placeholder="Description" value="Test item description" required><br><br>
+        <input type="text" name="found_location" placeholder="Found Location" value="Test location" required><br><br>
+        <input type="text" name="collect_location" placeholder="Collection Location" value="Main office" required><br><br>
+        <input type="file" name="image" accept="image/*"><br><br>
+        <button type="button" onclick="submitForm()">Submit Form</button>
+    </form>
+    
+    <script>
+        async function checkAuth() {
+            try {
+                const response = await fetch('/admin/auth-status');
+                const data = await response.json();
+                document.getElementById('status').innerHTML = '<pre>' + JSON.stringify(data, null, 2) + '</pre>';
+            } catch (error) {
+                document.getElementById('status').innerHTML = 'Error: ' + error.message;
+            }
+        }
+        
+        async function login() {
+            try {
+                const response = await fetch('/admin/login', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ username: 'admin', password: 'admin123' })
+                });
+                const data = await response.json();
+                document.getElementById('status').innerHTML = 'Login result: ' + JSON.stringify(data);
+                if (data.success) {
+                    checkAuth();
+                }
+            } catch (error) {
+                document.getElementById('status').innerHTML = 'Login error: ' + error.message;
+            }
+        }
+        
+        async function submitForm() {
+            try {
+                const form = document.getElementById('testForm');
+                const formData = new FormData(form);
+                
+                console.log('Form data entries:');
+                for (let [key, value] of formData.entries()) {
+                    console.log(key + ':', value);
+                }
+                
+                const response = await fetch('/admin/items', {
+                    method: 'POST',
+                    headers: {
+                        'Accept': 'application/json',
+                        'X-Requested-With': 'XMLHttpRequest'
+                    },
+                    body: formData
+                });
+                
+                const data = await response.json();
+                document.getElementById('status').innerHTML = 'Form submission result: ' + JSON.stringify(data, null, 2);
+            } catch (error) {
+                document.getElementById('status').innerHTML = 'Form submission error: ' + error.message;
+                console.error('Full error:', error);
+            }
+        }
+    </script>
+</body>
+</html>

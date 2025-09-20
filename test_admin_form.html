@@ -1,0 +1,112 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Simple Admin Test</title>
+    <script src="/js/common.js"></script>
+</head>
+<body>
+    <h1>Admin Form Test</h1>
+    
+    <div id="status"></div>
+    
+    <h2>Step 1: Login</h2>
+    <button onclick="testLogin()">Login as Admin</button>
+    
+    <h2>Step 2: Check Auth</h2>
+    <button onclick="checkAuth()">Check Authentication</button>
+    
+    <h2>Step 3: Test Basic Endpoint</h2>
+    <button onclick="testPing()">Test Ping</button>
+    
+    <h2>Step 4: Test Form Data Parsing</h2>
+    <button onclick="testFormData()">Test Form Data Only</button>
+    
+    <h2>Step 5: Test Real Form Submission</h2>
+    <form id="testForm">
+        <label>Description:</label><br>
+        <input type="text" name="description" value="Test laptop found in library" required><br><br>
+        
+        <label>Found Location:</label><br>
+        <input type="text" name="found_location" value="Library 2nd floor" required><br><br>
+        
+        <label>Collection Location:</label><br>
+        <input type="text" name="collect_location" value="Main office" required><br><br>
+        
+        <label>Image (Optional):</label><br>
+        <input type="file" name="image" accept="image/*"><br><br>
+        
+        <button type="button" onclick="submitForm()">Submit Form</button>
+    </form>
+    
+    <script>
+        function updateStatus(message) {
+            document.getElementById('status').innerHTML = '<pre>' + message + '</pre>';
+        }
+        
+        async function testLogin() {
+            try {
+                const response = await API.post('/admin/login', {
+                    username: 'admin',
+                    password: 'admin123'
+                });
+                updateStatus('Login Success: ' + JSON.stringify(response, null, 2));
+            } catch (error) {
+                updateStatus('Login Error: ' + error.message);
+            }
+        }
+        
+        async function checkAuth() {
+            try {
+                const response = await API.get('/admin/check-auth');
+                updateStatus('Auth Check: ' + JSON.stringify(response, null, 2));
+            } catch (error) {
+                updateStatus('Auth Error: ' + error.message);
+            }
+        }
+        
+        async function testPing() {
+            try {
+                const response = await API.get('/admin/ping');
+                updateStatus('Ping Success: ' + JSON.stringify(response, null, 2));
+            } catch (error) {
+                updateStatus('Ping Error: ' + error.message);
+            }
+        }
+        
+        async function testFormData() {
+            try {
+                const form = document.getElementById('testForm');
+                const formData = new FormData(form);
+                
+                updateStatus('Testing form data parsing...');
+                
+                const response = await API.postForm('/admin/test-form', formData);
+                updateStatus('Form Data Test: ' + JSON.stringify(response, null, 2));
+            } catch (error) {
+                updateStatus('Form Data Error: ' + error.message);
+            }
+        }
+        
+        async function submitForm() {
+            try {
+                const form = document.getElementById('testForm');
+                const formData = new FormData(form);
+                
+                // Log what we're sending
+                console.log('=== FORM DATA ===');
+                for (let [key, value] of formData.entries()) {
+                    console.log(key + ':', value);
+                }
+                
+                updateStatus('Submitting form...');
+                
+                const response = await API.postForm('/admin/items', formData);
+                updateStatus('Form Success: ' + JSON.stringify(response, null, 2));
+            } catch (error) {
+                updateStatus('Form Error: ' + error.message);
+                console.error('Full error:', error);
+            }
+        }
+    </script>
+</body>
+</html>

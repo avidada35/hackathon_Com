@@ -5,8 +5,8 @@ const router = express.Router();
 
 // Import middleware and utilities
 const { requireAuth, loginUser, logoutUser, getCurrentUser } = require('../middleware/auth');
-const { uploadSingle, uploadAny, handleUploadError, validateUpload } = require('../middleware/upload');
-const { verifyTeacher, addItem, getCurrentItems, collectItem } = require('../utils/database');
+const { uploadSingleOptional, uploadToImgBB, handleUploadError } = require('../middleware/upload');
+const { verifyTeacher, addItem, getActiveItems, markItemCollected } = require('../utils/database');
 
 // Admin login endpoint
 router.post('/login', async (req, res) => {
@@ -56,12 +56,51 @@ router.get('/user', requireAuth, (req, res) => {
     res.json({ user });
 });
 
+// Debug authentication status
+router.get('/auth-status', (req, res) => {
+    res.json({ 
+        authenticated: !!(req.session && req.session.authenticated),
+        userId: req.session?.userId,
+        username: req.session?.username,
+        sessionId: req.sessionID
+    });
+});
+
+// Check authentication for dashboard
+router.get('/check-auth', (req, res) => {
+    res.json({ 
+        authenticated: !!(req.session && req.session.authenticated),
+        user: getCurrentUser(req)
+    });
+});
+
+// Simple ping endpoint for testing
+router.get('/ping', (req, res) => {
+    res.json({ message: 'Admin routes working', timestamp: new Date().toISOString() });
+});
+
+// Test form data endpoint (for debugging)
+router.post('/test-form', (req, res) => {
+    console.log('=== TEST FORM ENDPOINT ===');
+    console.log('req.body:', req.body);
+    console.log('req.files:', req.files);
+    console.log('req.file:', req.file);
+    console.log('Content-Type:', req.headers['content-type']);
+    res.json({ 
+        success: true, 
+        receivedBody: req.body,
+        receivedFiles: req.files,
+        receivedFile: req.file 
+    });
+});
+
 // Add new lost item
-router.post('/items', requireAuth, uploadAny, handleUploadError, validateUpload, async (req, res) => {
+router.post('/items', requireAuth, uploadSingleOptional, uploadToImgBB, async (req, res) => {
     try {
-        console.log('=== DEBUG: Add Item Request ===');
+        console.log('=== DEBUG: Add Item Request (ImgBB) ===');
         console.log('req.body:', req.body);
-        console.log('req.files:', req.files);
+        console.log('req.imageUrl:', req.imageUrl);
+        console.log('req.imgbbData:', req.imgbbData);
         console.log('Content-Type:', req.headers['content-type']);
         
         const { description, found_location, collect_location } = req.body;
@@ -79,18 +118,24 @@ router.post('/items', requireAuth, uploadAny, handleUploadError, validateUpload,
             });
         }
 
-        // Get image path if file was uploaded (with uploadAny, files are in req.files array)
-        const imageFile = req.files && req.files.find(file => file.fieldname === 'image');
-        const imagePath = imageFile ? `/uploads/${imageFile.filename}` : null;
+        // Get image URL from ImgBB upload (if any)
+        const imageUrl = req.imageUrl || null;
+        const imageData = req.imgbbData || null;
 
-        // Add item to database
-        const result = await addItem(description, found_location, collect_location, imagePath);
+        // Get teacher ID from session
+        const teacherId = req.session.userId || 1; // Default to 1 if no session
+
+        console.log('Adding item with imageUrl:', imageUrl);
+
+        // Add item to database (pass imageUrl instead of imagePath)
+        const result = await addItem(description, found_location, collect_location, imageUrl, teacherId);
         
         res.json({ 
             success: true, 
             message: 'Item added successfully',
             itemId: result.id,
-            imagePath: imagePath
+            imageUrl: imageUrl,
+            imageData: imageData
         });
 
     } catch (error) {
@@ -102,7 +147,7 @@ router.post('/items', requireAuth, uploadAny, handleUploadError, validateUpload,
 // Get current items for admin dashboard
 router.get('/items', requireAuth, async (req, res) => {
     try {
-        const items = await getCurrentItems();
+        const items = await getActiveItems();
         res.json({ items });
     } catch (error) {
         console.error('Error getting items:', error);
@@ -120,7 +165,7 @@ router.post('/items/:id/collect', requireAuth, async (req, res) => {
             return res.status(400).json({ error: 'Invalid item ID' });
         }
 
-        const result = await collectItem(itemId, user.username);
+        const result = await markItemCollected(itemId, user.username);
         
         if (result.changes === 0) {
             return res.status(404).json({ error: 'Item not found or already collected' });
@@ -141,6 +186,39 @@ router.post('/items/:id/collect', requireAuth, async (req, res) => {
 router.get('/check-auth', (req, res) => {
     const isAuthenticated = !!(req.session && req.session.authenticated && req.session.userId);
     res.json({ authenticated: isAuthenticated });
+});
+
+// Image management endpoints
+router.get('/images/stats', requireAuth, (req, res) => {
+    try {
+        const ImageStorageManager = require('../utils/imageStorage');
+        const imageManager = new ImageStorageManager();
+        const stats = imageManager.getImageStats();
+        res.json(stats);
+    } catch (error) {
+        console.error('Error getting image stats:', error);
+        res.status(500).json({ error: 'Failed to get image stats' });
+    }
+});
+
+router.post('/images/cleanup', requireAuth, async (req, res) => {
+    try {
+        const ImageStorageManager = require('../utils/imageStorage');
+        const { getAllImagePaths } = require('../utils/database');
+        
+        const imageManager = new ImageStorageManager();
+        const activeImagePaths = await getAllImagePaths();
+        const result = await imageManager.cleanupOrphanedImages(activeImagePaths);
+        
+        res.json({ 
+            success: true, 
+            message: `Cleaned up ${result.cleaned} orphaned images`,
+            ...result
+        });
+    } catch (error) {
+        console.error('Error cleaning up images:', error);
+        res.status(500).json({ error: 'Failed to cleanup images' });
+    }
 });
 
 module.exports = router;

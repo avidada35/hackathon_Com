@@ -16,6 +16,11 @@ if (!fs.existsSync(uploadsDir)) {
     fs.mkdirSync(uploadsDir, { recursive: true });
 }
 
+// Initialize image storage manager
+const ImageStorageManager = require('./utils/imageStorage');
+const imageManager = new ImageStorageManager();
+imageManager.createPlaceholderImage();
+
 // Middleware
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
@@ -34,6 +39,12 @@ app.use(session({
 // Serve static files
 app.use(express.static('public'));
 app.use('/uploads', express.static('uploads'));
+
+// Fallback for missing images - serve placeholder
+app.get('/uploads/*', (req, res) => {
+    // If image doesn't exist, serve placeholder
+    res.redirect('/images/placeholder.svg');
+});
 
 // Routes
 app.use('/admin', adminRoutes);

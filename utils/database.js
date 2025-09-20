@@ -4,7 +4,7 @@ const path = require('path');
 const dbPath = path.join(__dirname, '../database/lost_found.db');
 
 // Create database connection
-const getDatabase = () => {
+const getDB = () => {
     return new sqlite3.Database(dbPath, (err) => {
         if (err) {
             console.error('Error connecting to database:', err.message);
@@ -12,10 +12,15 @@ const getDatabase = () => {
     });
 };
 
+// Legacy function name for backward compatibility
+const getDatabase = () => {
+    return getDB();
+};
+
 // Promisify database operations
 const dbRun = (sql, params = []) => {
     return new Promise((resolve, reject) => {
-        const db = getDatabase();
+        const db = getDB();
         db.run(sql, params, function(err) {
             if (err) {
                 reject(err);
@@ -29,7 +34,7 @@ const dbRun = (sql, params = []) => {
 
 const dbGet = (sql, params = []) => {
     return new Promise((resolve, reject) => {
-        const db = getDatabase();
+        const db = getDB();
         db.get(sql, params, (err, row) => {
             if (err) {
                 reject(err);
@@ -43,7 +48,7 @@ const dbGet = (sql, params = []) => {
 
 const dbAll = (sql, params = []) => {
     return new Promise((resolve, reject) => {
-        const db = getDatabase();
+        const db = getDB();
         db.all(sql, params, (err, rows) => {
             if (err) {
                 reject(err);
@@ -56,12 +61,12 @@ const dbAll = (sql, params = []) => {
 };
 
 // Auto-archive items older than 30 days
-const autoArchiveItems = async () => {
+const autoArchiveOldItems = async () => {
     try {
         const sql = `
-            UPDATE items 
+            UPDATE lost_items 
             SET status = 'archived', archived_date = CURRENT_TIMESTAMP 
-            WHERE status = 'current' 
+            WHERE status = 'active' 
             AND date(upload_date) <= date('now', '-30 days')
         `;
         const result = await dbRun(sql);
@@ -75,31 +80,33 @@ const autoArchiveItems = async () => {
     }
 };
 
-// Get current items (not collected or archived)
-const getCurrentItems = async (dateFilter = null) => {
+// Get active items (not collected or archived)
+const getActiveItems = async (dateFilter = null) => {
     try {
         // First run auto-archive
-        await autoArchiveItems();
+        await autoArchiveOldItems();
         
         let sql = `
-            SELECT id, description, found_location, collect_location, 
-                   image_path, upload_date, status
-            FROM items 
-            WHERE status = 'current'
+            SELECT li.id, li.description, li.found_location, li.collect_location, 
+                   li.image_path, li.upload_date, li.status, li.teacher_id,
+                   t.full_name as teacher_name, t.username as teacher_username
+            FROM lost_items li
+            LEFT JOIN teachers t ON li.teacher_id = t.id
+            WHERE li.status = 'active'
         `;
         
         let params = [];
         
         if (dateFilter) {
-            sql += ` AND date(upload_date) >= date(?)`;
+            sql += ` AND date(li.upload_date) >= date(?)`;
             params.push(dateFilter);
         }
         
-        sql += ` ORDER BY upload_date DESC`;
+        sql += ` ORDER BY li.upload_date DESC`;
         
         return await dbAll(sql, params);
     } catch (error) {
-        console.error('Error getting current items:', error.message);
+        console.error('Error getting active items:', error.message);
         throw error;
     }
 };
@@ -108,12 +115,14 @@ const getCurrentItems = async (dateFilter = null) => {
 const getHistoryItems = async () => {
     try {
         const sql = `
-            SELECT id, description, found_location, collect_location, 
-                   image_path, upload_date, status, collected_date, 
-                   collected_by, archived_date
-            FROM items 
-            WHERE status IN ('collected', 'archived')
-            ORDER BY COALESCE(collected_date, archived_date) DESC
+            SELECT li.id, li.description, li.found_location, li.collect_location, 
+                   li.image_path, li.upload_date, li.status, li.collected_date, 
+                   li.archived_date, li.teacher_id,
+                   t.full_name as teacher_name, t.username as teacher_username
+            FROM lost_items li
+            LEFT JOIN teachers t ON li.teacher_id = t.id
+            WHERE li.status IN ('collected', 'archived')
+            ORDER BY COALESCE(li.collected_date, li.archived_date) DESC
         `;
         
         return await dbAll(sql);
@@ -130,7 +139,7 @@ const getMonthlyStats = async () => {
             SELECT 
                 strftime('%Y-%m', upload_date) as month,
                 COUNT(*) as count
-            FROM items 
+            FROM lost_items 
             WHERE upload_date >= date('now', '-12 months')
             GROUP BY strftime('%Y-%m', upload_date)
             ORDER BY month
@@ -144,13 +153,13 @@ const getMonthlyStats = async () => {
 };
 
 // Add new item
-const addItem = async (description, foundLocation, collectLocation, imagePath) => {
+const addItem = async (description, found_location, collection_location, image_path, teacher_id = 1) => {
     try {
         const sql = `
-            INSERT INTO items (description, found_location, collect_location, image_path)
-            VALUES (?, ?, ?, ?)
+            INSERT INTO lost_items (description, found_location, collect_location, image_path, teacher_id)
+            VALUES (?, ?, ?, ?, ?)
         `;
-        return await dbRun(sql, [description, foundLocation, collectLocation, imagePath]);
+        return await dbRun(sql, [description, found_location, collection_location, image_path, teacher_id]);
     } catch (error) {
         console.error('Error adding item:', error.message);
         throw error;
@@ -158,18 +167,17 @@ const addItem = async (description, foundLocation, collectLocation, imagePath) =
 };
 
 // Mark item as collected
-const collectItem = async (itemId, collectedBy) => {
+const markItemCollected = async (itemId, collected_by) => {
     try {
         const sql = `
-            UPDATE items 
+            UPDATE lost_items 
             SET status = 'collected', 
-                collected_date = CURRENT_TIMESTAMP, 
-                collected_by = ?
-            WHERE id = ? AND status = 'current'
+                collected_date = CURRENT_TIMESTAMP
+            WHERE id = ? AND status = 'active'
         `;
-        return await dbRun(sql, [collectedBy, itemId]);
+        return await dbRun(sql, [itemId]);
     } catch (error) {
-        console.error('Error collecting item:', error.message);
+        console.error('Error marking item as collected:', error.message);
         throw error;
     }
 };
@@ -178,7 +186,10 @@ const collectItem = async (itemId, collectedBy) => {
 const getItemById = async (itemId) => {
     try {
         const sql = `
-            SELECT * FROM items WHERE id = ?
+            SELECT li.*, t.full_name as teacher_name, t.username as teacher_username
+            FROM lost_items li
+            LEFT JOIN teachers t ON li.teacher_id = t.id
+            WHERE li.id = ?
         `;
         return await dbGet(sql, [itemId]);
     } catch (error) {
@@ -200,17 +211,34 @@ const verifyTeacher = async (username) => {
     }
 };
 
+// Get all image paths for cleanup purposes
+const getAllImagePaths = async () => {
+    try {
+        const sql = `
+            SELECT DISTINCT image_path FROM lost_items 
+            WHERE image_path IS NOT NULL AND image_path != ''
+        `;
+        const rows = await dbAll(sql);
+        return rows.map(row => row.image_path);
+    } catch (error) {
+        console.error('Error getting image paths:', error.message);
+        throw error;
+    }
+};
+
 module.exports = {
+    getDB,
     getDatabase,
     dbRun,
     dbGet,
     dbAll,
-    autoArchiveItems,
-    getCurrentItems,
+    autoArchiveOldItems,
+    getActiveItems,
     getHistoryItems,
     getMonthlyStats,
     addItem,
-    collectItem,
+    markItemCollected,
     getItemById,
-    verifyTeacher
+    verifyTeacher,
+    getAllImagePaths
 };

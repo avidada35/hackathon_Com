@@ -2,7 +2,7 @@ const express = require('express');
 const router = express.Router();
 
 // Import database utilities
-const { getCurrentItems, getHistoryItems, getMonthlyStats } = require('../utils/database');
+const { getActiveItems, getHistoryItems, getMonthlyStats } = require('../utils/database');
 
 // Get current lost items with optional date filtering
 router.get('/items', async (req, res) => {
@@ -19,11 +19,11 @@ router.get('/items', async (req, res) => {
             dateFilter = date_from;
         }
 
-        const items = await getCurrentItems(dateFilter);
+        const items = await getActiveItems(dateFilter);
         res.json({ items });
 
     } catch (error) {
-        console.error('Error getting current items:', error);
+        console.error('Error getting active items:', error);
         res.status(500).json({ error: 'Failed to get items' });
     }
 });
@@ -74,14 +74,14 @@ router.get('/health', (req, res) => {
 // Get item count summary
 router.get('/summary', async (req, res) => {
     try {
-        const currentItems = await getCurrentItems();
+        const activeItems = await getActiveItems();
         const historyItems = await getHistoryItems();
         
         const summary = {
-            current: currentItems.length,
+            active: activeItems.length,
             collected: historyItems.filter(item => item.status === 'collected').length,
             archived: historyItems.filter(item => item.status === 'archived').length,
-            total: currentItems.length + historyItems.length
+            total: activeItems.length + historyItems.length
         };
 
         res.json({ summary });

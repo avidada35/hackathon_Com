@@ -6,7 +6,12 @@ const requireAuth = (req, res, next) => {
         return next();
     } else {
         // User is not authenticated
-        if (req.headers.accept && req.headers.accept.includes('application/json')) {
+        // Check if this is an API request (AJAX, fetch, etc.)
+        const isApiRequest = req.headers.accept && req.headers.accept.includes('application/json') ||
+                            req.headers['x-requested-with'] === 'XMLHttpRequest' ||
+                            req.path.startsWith('/admin/') && req.method !== 'GET';
+        
+        if (isApiRequest) {
             // API request - return JSON error
             return res.status(401).json({ error: 'Authentication required' });
         } else {

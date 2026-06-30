@@ -2,7 +2,7 @@
 
 A comprehensive web-based Lost & Found system for schools with admin and student functionality, built as a hackathon project for 3rd-year computer science students.
 
-## 🌟 Features
+## Features
 
 ### MVP Features (Core Requirements)
 - ✅ **Admin Authentication**: Secure login system for teachers/staff
